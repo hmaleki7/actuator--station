@@ -4,7 +4,7 @@ class Block:
     """One actuator moving through the station.
 
     Each block carries a hidden truth, ``is_bad``, which says whether the
-    actuator is actually defective. Decision code must never read it. Only the
+    actuator is actually defective. Decision code should never read it. Only the
     test bench (to simulate noisy readings) and the database (to score results,
     for example an escape is a bad block that passed and a false scrap is a good
     block that failed) may use it.

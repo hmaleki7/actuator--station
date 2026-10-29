@@ -1,5 +1,5 @@
 """Defines Conveyor, belt that carries blocks to the loader arm."""
-
+from __future__ import annotations
 from station.block import Block
 
 
