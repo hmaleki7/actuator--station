@@ -3,7 +3,7 @@ import math
 
 import pytest
 
-from pendulum import LinkParams, Pendulum
+from station.pendulum import LinkParams, Pendulum
 
 
 def test_hanging_still_stays_still():
