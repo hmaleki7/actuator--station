@@ -19,3 +19,6 @@ def test_id_is_read_only():
     block = Block(1, False)
     with pytest.raises(AttributeError):
         block.id = 5
+
+
+        
