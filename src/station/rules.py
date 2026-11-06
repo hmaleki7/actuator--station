@@ -11,6 +11,7 @@ looks faulty, the whole unit is scrapped.
 
 from __future__ import annotations
 import math
+from abc import ABC, abstractmethod
 
 
 # Agreed numbers for each test (see the workflow doc). Will move to contracts.py later.
@@ -46,8 +47,48 @@ def normal_pdf(x: float, mean: float, sigma: float) -> float:
     scale = 1 / (sigma * math.sqrt(2 * math.pi))   # height of the bell's peak
     return scale * math.exp(-((x - mean) ** 2) / (2 * sigma ** 2))  # shrinks as x moves away
 
+class DecisionRule(ABC):
+    """Shared routine for every decision rule.
+ 
+    A rule judges each test on its own, then combines those verdicts into one
+    verdict for the whole unit. The combining is the same for every rule, so it
+    is written once here. The only step that differs between rules is how one
+    test is judged, which each rule supplies in _judge_test.
+    """
+ 
+    def decide(self, readings: list[tuple[str, float]]) -> str:
+        """Return PASS, FAIL or CONTINUE for one unit's readings.
+ 
+        Args:
+            readings: (test name, value) pairs taken so far for this unit,
+                e.g. [("torque", 9.8), ("friction", 0.31)].
+ 
+        Returns:
+            "FAIL" if any test is judged faulty, "PASS" if all four tests are
+            judged fine, otherwise "CONTINUE" (take more readings).
+        """
+        # Sort the mixed readings into one list per test,
+        # e.g. {"torque": [9.8, 9.6], "backlash": [1.2]}
+        by_test = {}
+        for name, x in readings:
+            by_test.setdefault(name, []).append(x)
+ 
+        # Judge each test on its own readings. How a test is judged depends on
+        # the rule (Bayes or SPRT), so this calls the child's _judge_test.
+        verdicts = []
+        for name, values in by_test.items():
+            verdicts.append(self._judge_test(values, TEST_SPECS[name]))
+ 
+        # Combine: one faulty test scraps the unit; PASS needs all four clear.
+        if any(v == "FAIL" for v in verdicts):
+            return "FAIL"
+        elif all(v == "PASS" for v in verdicts) and len(by_test) == len(TEST_SPECS):
+            return "PASS"
+        else:
+            return "CONTINUE"
+ 
 
-class BayesianRule:
+class BayesianRule(DecisionRule):
     """Decide PASS, FAIL or CONTINUE from a unit's readings using Bayes' rule.
 
     For each test separately, compares how well its readings fit a good unit versus
@@ -90,41 +131,29 @@ class BayesianRule:
             self.prior_bad * like_bad + (1 - self.prior_bad) * like_good
         )
         return p_bad
+    def _judge_test(self, values: list[float], spec: dict) -> str:
+        """Return PASS, FAIL or CONTINUE for one test, given its readings.
 
-    def decide(self, readings: list[tuple[str, float]]) -> str:
-        """Return PASS, FAIL or CONTINUE for one unit's readings.
+        Works out the chance this test is faulty from all its readings so far,
+        then compares it with the two lines.
 
         Args:
-            readings: (test name, value) pairs taken so far for this unit,
-                e.g. [("torque", 9.8), ("friction", 0.31)].
+            values: the readings taken so far for this one test, in order.
+            spec: this test's row of TEST_SPECS (good_mean, bad_mean, sigma).
 
         Returns:
-            "FAIL" if any test looks faulty, "PASS" if all four tests look fine,
-            otherwise "CONTINUE" (take more readings).
+            "FAIL" if the chance it is faulty is above fail_above, "PASS" if it
+            is below pass_below, "CONTINUE" if it is in between (read again).
         """
-        # Sort the mixed readings into one list per test,
-        # e.g. {"torque": [9.8, 9.6], "backlash": [1.2]}
-        by_test = {}
-        for name, x in readings:
-            by_test.setdefault(name, []).append(x)
-
-        # Chance each test is faulty, judged only on that test's own readings
-        chances = []
-        for name, values in by_test.items():
-            p_per_test = self.p_bad_for(values, TEST_SPECS[name])
-            chances.append(p_per_test)
-
-        # One faulty test is enough to scrap the unit
-        if any(p > self.fail_above for p in chances):
+        p = self.p_bad_for(values, spec)
+        if p > self.fail_above:
             return "FAIL"
-        # Pass only when all four tests have been read and every one is clearly fine
-        elif all(p < self.pass_below for p in chances) and len(by_test) == len(TEST_SPECS):
+        elif p < self.pass_below:
             return "PASS"
-        # Otherwise not sure yet: take more readings
-        else:
-            return "CONTINUE"
+        return "CONTINUE"
+    
         
-class SPRTRule:
+class SPRTRule(DecisionRule):
     """Decide PASS, FAIL or CONTINUE with a sequential probability ratio test.
 
     Each reading adds points to a running score for its test: positive points
@@ -197,42 +226,8 @@ class SPRTRule:
             elif running_total >= self.fail_line:
                 return "FAIL"
         return "CONTINUE"   # out of readings and still between the lines
-
-    def decide(self, readings: list[tuple[str, float]]) -> str:
-        """Return PASS, FAIL or CONTINUE for one unit's readings.
-
-        Args:
-            readings: (test name, value) pairs taken so far for this unit,
-                e.g. [("torque", 9.8), ("friction", 0.31)].
-
-        Returns:
-            "FAIL" if any test is judged faulty, "PASS" if all four tests are
-            judged fine, otherwise "CONTINUE" (take more readings).
-        """
-        # Sort the mixed readings into one list per test,
-        # e.g. {"torque": [9.8, 9.6], "backlash": [1.2]}
-        by_test = {}
-        for name, x in readings:
-            by_test.setdefault(name, []).append(x)
-
-        # Judge each test on its own readings.
-        verdicts = []
-        for name, values in by_test.items():
-            verdicts.append(self._judge_test(values, TEST_SPECS[name]))
-
-        # Combine: one faulty test scraps the unit; PASS needs all four clear.
-        if any(v == "FAIL" for v in verdicts):
-            return "FAIL"
-        elif all(v == "PASS" for v in verdicts) and len(by_test) == len(TEST_SPECS):
-            return "PASS"
-        else:
-            return "CONTINUE"
-
-            
-
-         
-       
-
+ 
+                
 
 if __name__ == "__main__":
     rule = SPRTRule()
