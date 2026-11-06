@@ -124,5 +124,131 @@ class BayesianRule:
         else:
             return "CONTINUE"
         
+class SPRTRule:
+    """Decide PASS, FAIL or CONTINUE with a sequential probability ratio test.
+
+    Each reading adds points to a running score for its test: positive points
+    if the reading fits a faulty unit better, negative if it fits a good unit
+    better. The test stops the moment the score crosses one of two finish
+    lines, which are set by the mistake rates we are willing to accept.
+    """
+
+    def __init__(self, alpha: float = 0.01, beta: float = 0.01) -> None:
+        """Set up the rule.
+
+        Args:
+            alpha: chance of failing a good test (a false scrap). 0.01 means
+                1 good test in 100 is scrapped by mistake.
+            beta: chance of passing a faulty test (an escape). 0.01 means
+                1 faulty test in 100 gets through.
+
+        Example: alpha=0.05, beta=0.001 protects the customer harder, since
+        escapes become rare, at the price of more false scraps.
+        """
+        self.alpha = alpha
+        self.beta = beta
+        # Score at or above this line means FAIL (positive).
+        self.fail_line = math.log((1 - beta) / alpha)
+        # Score at or below this line means PASS (negative).
+        self.pass_line = math.log(beta / (1 - alpha))
+
+    def _score(self, x: float, spec: dict) -> float:
+        """Return the points one reading adds to a test's running score.
+
+        The score is the log of how much better the reading fits a faulty
+        unit than a good one. Positive means it looks faulty, negative means
+        it looks good, and 0 means it fits both equally (9.25 for torque).
+        Logs turn "evidence multiplies" into "points add", so the scores of
+        separate readings can simply be summed.
+
+        Args:
+            x: the reading from the sensor.
+            spec: this test's row of TEST_SPECS (good_mean, bad_mean, sigma).
+
+        Returns:
+            The score, e.g. about +1.5 for a torque reading of 9.0.
+        """
+        # How well the reading fits a good unit and a faulty unit.
+        fit_good = normal_pdf(x, spec["good_mean"], spec["sigma"])
+        fit_bad = normal_pdf(x, spec["bad_mean"], spec["sigma"])
+        # Log of the ratio: faulty over good, so "looks faulty" is positive.
+        return math.log(fit_bad / fit_good)
+
+    def _judge_test(self, values: list[float], spec: dict) -> str:
+        """Return PASS, FAIL or CONTINUE for one test, given its readings.
+
+        Adds up the score reading by reading and stops as soon as the total
+        crosses a finish line, so the test never reads more than it needs to.
+
+        Args:
+            values: the readings taken so far for this one test, in order.
+            spec: this test's row of TEST_SPECS.
+
+        Returns:
+            "FAIL" if the total reaches the fail line, "PASS" if it reaches
+            the pass line, "CONTINUE" if neither line was reached yet.
+        """
+        running_total = 0.0   # every test starts with no evidence either way
+        for x in values:
+            running_total += self._score(x, spec)
+            # Check after every reading so we can stop early.
+            if running_total <= self.pass_line:
+                return "PASS"
+            elif running_total >= self.fail_line:
+                return "FAIL"
+        return "CONTINUE"   # out of readings and still between the lines
+
+    def decide(self, readings: list[tuple[str, float]]) -> str:
+        """Return PASS, FAIL or CONTINUE for one unit's readings.
+
+        Args:
+            readings: (test name, value) pairs taken so far for this unit,
+                e.g. [("torque", 9.8), ("friction", 0.31)].
+
+        Returns:
+            "FAIL" if any test is judged faulty, "PASS" if all four tests are
+            judged fine, otherwise "CONTINUE" (take more readings).
+        """
+        # Sort the mixed readings into one list per test,
+        # e.g. {"torque": [9.8, 9.6], "backlash": [1.2]}
+        by_test = {}
+        for name, x in readings:
+            by_test.setdefault(name, []).append(x)
+
+        # Judge each test on its own readings.
+        verdicts = []
+        for name, values in by_test.items():
+            verdicts.append(self._judge_test(values, TEST_SPECS[name]))
+
+        # Combine: one faulty test scraps the unit; PASS needs all four clear.
+        if any(v == "FAIL" for v in verdicts):
+            return "FAIL"
+        elif all(v == "PASS" for v in verdicts) and len(by_test) == len(TEST_SPECS):
+            return "PASS"
+        else:
+            return "CONTINUE"
+
+            
+
+         
+       
 
 
+if __name__ == "__main__":
+    rule = SPRTRule()
+    ALL_GOOD = [("torque", 10.0), ("backlash", 1.0), ("friction", 0.30), ("temperature", 20.0)]
+
+
+    print("score 9.25:", rule._score(9.25, TEST_SPECS["torque"]))     # about 0
+    print("score 8.5:", rule._score(8.5, TEST_SPECS["torque"]))       # about +4.5
+    print("score 9.0:", rule._score(9.0, TEST_SPECS["torque"]))       # about +1.5
+    print("score backlash 3.0:", rule._score(3.0, TEST_SPECS["backlash"]))  # about +4.455
+
+    print("judge [8.5, 8.5]:", rule._judge_test([8.5, 8.5], TEST_SPECS["torque"]))     # FAIL
+    print("judge [10.0, 10.0]:", rule._judge_test([10.0, 10.0], TEST_SPECS["torque"])) # PASS
+    print("judge [8.5]:", rule._judge_test([8.5], TEST_SPECS["torque"]))               # CONTINUE
+    print("judge [8.0]:", rule._judge_test([8.0], TEST_SPECS["torque"]))               # FAIL
+
+    print("unit all good:", rule.decide(ALL_GOOD))                                     # PASS
+    print("unit two low torque:", rule.decide([("torque", 8.5), ("torque", 8.5)]))     # FAIL
+    print("unit torque only:", rule.decide([("torque", 10.0)]))                        # CONTINUE
