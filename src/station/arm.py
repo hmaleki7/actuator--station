@@ -43,3 +43,28 @@ class Arm:
         x = l1 * math.cos(theta1) + l2 * math.cos(theta1 + theta2)
         y = l1 * math.sin(theta1) + l2 * math.sin(theta1 + theta2)
         return x, y
+    
+    def can_reach(self, x: float, y: float) -> bool:
+        """True if the gripper can get to (x, y)."""
+        l1, l2 = self._params.l1, self._params.l2
+        r = math.hypot(x, y)  # distance from shoulder to target
+        return abs(l1 - l2) <= r <= l1 + l2
+
+    def inverse(self, x: float, y: float) -> tuple[float, float]:
+        """Joint angles (theta1, theta2) in radians that put the gripper at (x, y).
+
+        Of the two possible solutions, returns the one with theta2 >= 0.
+        Raises ValueError if (x, y) is out of reach.
+        """
+        if not self.can_reach(x, y):
+            raise ValueError(f"Target ({x}, {y}) is out of reach")
+        l1, l2 = self._params.l1, self._params.l2
+
+        # Elbow angle from the law of cosines
+        cos_theta2 = (x**2 + y**2 - l1**2 - l2**2) / (2 * l1 * l2)
+        cos_theta2 = max(-1.0, min(1.0, cos_theta2))  # guard against rounding just past +/-1
+        theta2 = math.acos(cos_theta2)
+
+        # Shoulder angle: direction to the target, minus the angle link 2 adds
+        theta1 = math.atan2(y, x) - math.atan2(l2 * math.sin(theta2), l1 + l2 * math.cos(theta2))
+        return theta1, theta2
