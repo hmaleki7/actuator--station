@@ -113,3 +113,9 @@ def test_unreachable_move_leaves_arm_still():
 def test_zero_speed_rejected():
     with pytest.raises(ValueError):
         ArmParams(max_joint_speed=0.0)
+
+def test_negative_dt_rejected():
+    arm = Arm(ArmParams())
+    arm.move_to(0.6, 0.3)
+    with pytest.raises(ValueError):
+        arm.tick(-0.01)

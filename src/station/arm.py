@@ -111,10 +111,11 @@ class Arm:
 
     def tick(self, dt: float) -> None:
         """Advance the motion by dt seconds."""
+        if dt < 0:
+            raise ValueError("dt must not be negative")
         max_step = self._params.max_joint_speed * dt  # biggest turn allowed this step
         self._theta1 = _step_toward(self._theta1, self._goal1, max_step)
         self._theta2 = _step_toward(self._theta2, self._goal2, max_step)
-
 
 def _step_toward(current: float, goal: float, max_step: float) -> float:
     """Move current toward goal by at most max_step; land exactly on goal if close enough."""
