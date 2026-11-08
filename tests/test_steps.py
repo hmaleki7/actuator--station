@@ -7,7 +7,7 @@ import pytest
 
 from station.block import Block
 from station.contracts import Reading, TestStep
-from station.steps import StepSpec, TorqueStep
+from station.steps import GaussianStep, StepSpec, TorqueStep
 
 NO_NOISE = StepSpec(good_mean=10.0, bad_mean=8.5, sigma=0.0)
 
@@ -45,3 +45,7 @@ def test_same_seed_gives_same_readings():
 def test_negative_sigma_rejected():
     with pytest.raises(ValueError):
         StepSpec(good_mean=10.0, bad_mean=8.5, sigma=-0.1)
+
+def test_gaussian_step_cannot_be_created_directly():
+    with pytest.raises(TypeError):
+        GaussianStep(NO_NOISE)
