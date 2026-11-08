@@ -7,8 +7,12 @@ Draft by Chris, to be reviewed and extended by Hirad.
 """
 
 import math
+import random
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
+
+from station.block import Block
 
 
 class Verdict(Enum):
@@ -32,3 +36,11 @@ class Reading:
             raise ValueError("Reading needs a step name")
         if not math.isfinite(self.value):
             raise ValueError("Reading value must be a real number (not NaN or infinity)")
+
+
+class TestStep(ABC):
+    """One test on the bench. Every kind of test step must provide measure()."""
+
+    @abstractmethod
+    def measure(self, block: Block, rng: random.Random) -> Reading:
+        """Test the block once and return a (noisy) reading."""
