@@ -7,7 +7,7 @@ import pytest
 
 from station.block import Block
 from station.contracts import Reading, TestStep
-from station.steps import GaussianStep, StepSpec, TorqueStep
+from station.steps import BacklashStep, FrictionStep, GaussianStep, StepSpec, TorqueStep
 
 NO_NOISE = StepSpec(good_mean=10.0, bad_mean=8.5, sigma=0.0)
 
@@ -49,3 +49,25 @@ def test_negative_sigma_rejected():
 def test_gaussian_step_cannot_be_created_directly():
     with pytest.raises(TypeError):
         GaussianStep(NO_NOISE)
+
+def test_backlash_without_noise():
+    step = BacklashStep(StepSpec(good_mean=0.20, bad_mean=0.50, sigma=0.0))
+    rng = random.Random(0)
+    assert step.measure(Block(5, is_bad=False), rng) == Reading("backlash", 0.20, "deg")
+    assert step.measure(Block(6, is_bad=True), rng).value == 0.50
+
+
+def test_friction_without_noise():
+    step = FrictionStep(StepSpec(good_mean=0.05, bad_mean=0.12, sigma=0.0))
+    rng = random.Random(0)
+    assert step.measure(Block(7, is_bad=False), rng) == Reading("friction", 0.05, "N·m")
+    assert step.measure(Block(8, is_bad=True), rng).value == 0.12
+
+
+def test_all_steps_used_the_same_way():
+    """The station only knows it has a list of TestSteps: polymorphism."""
+    steps: list[TestStep] = [TorqueStep(), BacklashStep(), FrictionStep()]
+    rng = random.Random(1)
+    readings = [step.measure(Block(9, is_bad=False), rng) for step in steps]
+    assert [r.step for r in readings] == ["torque", "backlash", "friction"]
+    assert [r.unit for r in readings] == ["N·m", "deg", "N·m"]

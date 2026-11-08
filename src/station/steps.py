@@ -30,8 +30,10 @@ class StepSpec:
             raise ValueError("sigma can't be negative")
 
 
-TORQUE_SPEC = StepSpec(good_mean=10.0, bad_mean=8.5, sigma=0.5)  # N·m, placeholder
 
+TORQUE_SPEC = StepSpec(good_mean=10.0, bad_mean=8.5, sigma=0.5)  # N·m, placeholder
+BACKLASH_SPEC = StepSpec(good_mean=0.20, bad_mean=0.50, sigma=0.08)  # deg, placeholder
+FRICTION_SPEC = StepSpec(good_mean=0.05, bad_mean=0.12, sigma=0.02)  # N·m, placeholder
 
 class GaussianStep(TestStep):
     """A test step whose reading is the unit's mean value plus bell-curve noise.
@@ -71,4 +73,24 @@ class TorqueStep(GaussianStep):
     unit = "N·m"
 
     def __init__(self, spec: StepSpec = TORQUE_SPEC) -> None:
+        super().__init__(spec)
+
+
+class BacklashStep(GaussianStep):
+    """Backlash test: rock the output shaft back and forth and measure the play in the gears."""
+
+    name = "backlash"
+    unit = "deg"
+
+    def __init__(self, spec: StepSpec = BACKLASH_SPEC) -> None:
+        super().__init__(spec)
+
+
+class FrictionStep(GaussianStep):
+    """Friction test: torque needed just to turn the unpowered actuator slowly."""
+
+    name = "friction"
+    unit = "N·m"
+
+    def __init__(self, spec: StepSpec = FRICTION_SPEC) -> None:
         super().__init__(spec)
