@@ -34,6 +34,7 @@ class StepSpec:
 TORQUE_SPEC = StepSpec(good_mean=10.0, bad_mean=8.5, sigma=0.5)  # N·m, placeholder
 BACKLASH_SPEC = StepSpec(good_mean=0.20, bad_mean=0.50, sigma=0.08)  # deg, placeholder
 FRICTION_SPEC = StepSpec(good_mean=0.05, bad_mean=0.12, sigma=0.02)  # N·m, placeholder
+THERMAL_SPEC = StepSpec(good_mean=15.0, bad_mean=25.0, sigma=3.0)  # °C rise, placeholder
 
 class GaussianStep(TestStep):
     """A test step whose reading is the unit's mean value plus bell-curve noise.
@@ -94,3 +95,34 @@ class FrictionStep(GaussianStep):
 
     def __init__(self, spec: StepSpec = FRICTION_SPEC) -> None:
         super().__init__(spec)
+
+class ThermalStep(GaussianStep):
+    """Thermal test: run the actuator under load and measure how much it heats up.
+
+    Unlike the other steps, this one has memory. If the same unit is tested
+    again straight away (a retest), it hasn't cooled down, so part of the last
+    temperature rise is still there:
+
+        reading = (normal Gaussian reading) + carryover * (this unit's last reading)
+
+    With carryover = 0.3, a good unit (mean 15 °C) reads 15, then 19.5, then 20.85
+    on back-to-back tests, creeping toward the bad mean of 25.
+    """
+
+    name = "thermal"
+    unit = "°C"
+
+    def __init__(self, spec: StepSpec = THERMAL_SPEC, carryover: float = 0.3) -> None:
+        super().__init__(spec)
+        if not 0 <= carryover < 1:
+            raise ValueError("carryover must be at least 0 and less than 1")
+        self._carryover = carryover
+        self._last_reading: dict[int, float] = {}  # block id -> its last thermal reading
+
+    def measure(self, block: Block, rng: random.Random) -> Reading:
+        """Test the block once; leftover heat from its previous test adds to the reading."""
+        fresh = super().measure(block, rng)  # the normal Gaussian reading
+        leftover = self._carryover * self._last_reading.get(block.id, 0.0)
+        value = fresh.value + leftover
+        self._last_reading[block.id] = value
+        return Reading(step=self.name, value=value, unit=self.unit)

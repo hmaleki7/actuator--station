@@ -7,7 +7,14 @@ import pytest
 
 from station.block import Block
 from station.contracts import Reading, TestStep
-from station.steps import BacklashStep, FrictionStep, GaussianStep, StepSpec, TorqueStep
+from station.steps import (
+    BacklashStep,
+    FrictionStep,
+    GaussianStep,
+    StepSpec,
+    ThermalStep,
+    TorqueStep,
+)
 
 NO_NOISE = StepSpec(good_mean=10.0, bad_mean=8.5, sigma=0.0)
 
@@ -71,3 +78,30 @@ def test_all_steps_used_the_same_way():
     readings = [step.measure(Block(9, is_bad=False), rng) for step in steps]
     assert [r.step for r in readings] == ["torque", "backlash", "friction"]
     assert [r.unit for r in readings] == ["N·m", "deg", "N·m"]
+
+
+THERMAL_NO_NOISE = StepSpec(good_mean=15.0, bad_mean=25.0, sigma=0.0)
+
+
+def test_thermal_first_test_reads_mean():
+    step = ThermalStep(THERMAL_NO_NOISE)
+    reading = step.measure(Block(10, is_bad=False), random.Random(0))
+    assert reading == Reading("thermal", 15.0, "°C")
+
+
+def test_thermal_retest_reads_higher():
+    step, block, rng = ThermalStep(THERMAL_NO_NOISE, carryover=0.3), Block(11, False), random.Random(0)
+    values = [step.measure(block, rng).value for _ in range(3)]
+    # 15, then 15 + 0.3*15 = 19.5, then 15 + 0.3*19.5 = 20.85
+    assert values == pytest.approx([15.0, 19.5, 20.85])
+
+
+def test_thermal_units_dont_share_heat():
+    step, rng = ThermalStep(THERMAL_NO_NOISE), random.Random(0)
+    step.measure(Block(12, is_bad=False), rng)
+    assert step.measure(Block(13, is_bad=False), rng).value == 15.0
+
+
+def test_thermal_bad_carryover_rejected():
+    with pytest.raises(ValueError):
+        ThermalStep(carryover=1.0)
