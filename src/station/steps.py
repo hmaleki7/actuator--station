@@ -9,6 +9,7 @@ deviation sigma:
 Numbers are from TEST_SPECS in contracts.py.
 """
 from __future__ import annotations
+
 import random
 from abc import abstractmethod
 from dataclasses import dataclass
@@ -32,7 +33,7 @@ class StepSpec:
 class GaussianStep(TestStep):
     """A test step whose reading is the unit's mean value plus bell-curve noise.
 
-    Subclasses only say what they measure (name) and in what unit.
+    Subclasses only say what they measure (name), a key of TEST_SPECS.
     """
 
     def __init__(self, spec: StepSpec) -> None:
@@ -44,11 +45,6 @@ class GaussianStep(TestStep):
         """Which test this is, e.g. "torque"."""
 
     @property
-    @abstractmethod
-    def unit(self) -> str:
-        """Unit of the reading, e.g. "N·m"."""
-
-    @property
     def spec(self) -> StepSpec:
         """The numbers this step uses (read-only)."""
         return self._spec
@@ -58,7 +54,7 @@ class GaussianStep(TestStep):
         faulty = self.name in block.faults  # faulty on this test only
         true_mean = self._spec.bad_mean if faulty else self._spec.good_mean
         value = true_mean + rng.gauss(0.0, self._spec.sigma)
-        return Reading(step=self.name, value=value)
+        return make_reading(self.name, value)
 
 
 class TorqueStep(GaussianStep):
@@ -88,9 +84,10 @@ class FrictionStep(GaussianStep):
         super().__init__(spec)
 
 class TemperatureStep(GaussianStep):
-    """Thermal test: run the actuator under load and measure how much it heats up."""
+    """Temperature test: run the actuator under load and measure how much it heats up."""
 
     name = "temperature"
+
     def __init__(self, spec: StepSpec = StepSpec(**TEST_SPECS["temperature"])) -> None:
         super().__init__(spec)
 

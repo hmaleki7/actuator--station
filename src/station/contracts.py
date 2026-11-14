@@ -48,7 +48,7 @@ class Reading(NamedTuple):
     part of the reading; look it up with UNITS[reading.name] to display it.
     """
 
-    step: str  # which test: one of the keys of Test_Specs "torque", "backlash", "friction", "thermal"
+    name: str  # which test: one of the keys of Test_Specs "torque", "backlash", "friction", "thermal"
     value: float  # the measured number
 
 def make_reading(name: str, value: float) -> Reading:
