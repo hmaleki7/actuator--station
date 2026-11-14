@@ -73,9 +73,7 @@ if __name__ == "__main__":
           monitor.target + monitor.limit)           # about 9.888 to 10.112
     print("starts at:", monitor.z)                  # 10.0
     print("limit with lam=0.1:", EWMAMonitor(lam=0.1).limit)   # smaller, about 0.077
-    # Batch means from the story: on target for 5 batches, then the supplier
-    # switch drops the true average to 9.85 from batch 6. Expect the first
-    # alarm (True) at batch 11, and False before that.
+    # quick sim to see if all is working
     batch_means = [10.05, 9.95, 10.08, 9.92, 10.03, 9.90,
                    9.78, 9.88, 9.83, 9.86, 9.82, 9.87]
     for i, x in enumerate(batch_means, start=1):
