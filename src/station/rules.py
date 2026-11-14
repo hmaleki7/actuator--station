@@ -86,8 +86,15 @@ class DecisionRule(ABC):
             return "PASS"
         else:
             return "CONTINUE"
- 
+        
+    @abstractmethod
+    def _judge_test(self, values: list[float], spec: dict) -> str:
+        """Return PASS, FAIL or CONTINUE for one test, given its readings.
 
+        Each rule judges in its own way. The caller only needs the verdict.
+        """ 
+        ...
+        
 class BayesianRule(DecisionRule):
     """Decide PASS, FAIL or CONTINUE from a unit's readings using Bayes' rule.
 
