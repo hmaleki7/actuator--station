@@ -19,7 +19,7 @@ from enum import Enum
 
 from station.arm import Arm
 from station.block import Block
-from station.contracts import TestStep
+from station.contracts import Reading, TestStep
 from station.conveyor import Conveyor
 from station.rules import DecisionRule
 
@@ -84,6 +84,7 @@ class StationController:
         self._state = State.IDLE
         self._time = 0.0
         self._block: Block | None = None  # the block being handled, if any
+        self._readings: list[Reading] = []  # readings taken on the current block
         # The arm waits at the pick point, ready for the first block
         self._arm.move_to(*layout.pick)
 
@@ -101,6 +102,11 @@ class StationController:
     def current_block(self) -> Block | None:
         """The block the station is handling, or None (read-only)."""
         return self._block
+
+    @property
+    def readings(self) -> tuple[Reading, ...]:
+        """Readings taken on the current block so far (read-only copy)."""
+        return tuple(self._readings)
 
     def step(self, dt: float) -> None:
         """Advance the whole station by dt seconds, then update the state."""
@@ -121,3 +127,14 @@ class StationController:
                     self._block = block
                     self._arm.move_to(*self._layout.bench)
                     self._state = State.LOADING
+
+        elif self._state == State.LOADING:
+            # The block is on the bench once the arm has stopped there
+            if not self._arm.is_moving:
+                self._state = State.TESTING
+
+        elif self._state == State.TESTING:
+            # Run every test step once on the block, then hand over to the rule
+            for test_step in self._steps:
+                self._readings.append(test_step.measure(self._block, self._rng))
+            self._state = State.DECIDING
