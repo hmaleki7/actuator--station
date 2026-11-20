@@ -234,6 +234,39 @@ class SPRTRule(DecisionRule):
                 return "FAIL"
         return "CONTINUE"   # out of readings and still between the lines
  
+class FixedThresholdRule(DecisionRule):
+    """Baseline rule: one reading per test, compared with a fixed line.
+
+    The line sits halfway between the good and faulty means. A reading on the
+    faulty side of the line fails that test; otherwise the test passes. It never
+    asks for another reading, so it is fast but makes more mistakes than the
+    Bayesian or SPRT rules. That makes it the baseline to compare them against.
+
+    Halfway lines from TEST_SPECS: torque 9.25 N·m (faulty reads lower),
+    backlash 2.0 arcmin, friction 0.45 N·m, temperature 25 °C (faulty reads higher).
+    """
+
+    def threshold_for(self, spec: dict) -> float:
+        """Return the pass/fail line for one test: halfway between the two means."""
+        return (spec["good_mean"] + spec["bad_mean"]) / 2
+
+    def _judge_test(self, values: list[float], spec: dict) -> str:
+        """Return PASS or FAIL for one test from its latest reading.
+
+        Args:
+            values: the readings taken so far for this one test; only the last is used.
+            spec: this test's row of TEST_SPECS (good_mean, bad_mean, sigma).
+
+        Returns:
+            "FAIL" if the reading is on the faulty side of the line, else "PASS".
+        """
+        x = values[-1]
+        line = self.threshold_for(spec)
+        if spec["bad_mean"] < spec["good_mean"]:
+            # Faulty units read lower (torque)
+            return "FAIL" if x < line else "PASS"
+        # Faulty units read higher (backlash, friction, temperature)
+        return "FAIL" if x > line else "PASS"
                 
 
 if __name__ == "__main__":
