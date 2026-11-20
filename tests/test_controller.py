@@ -169,3 +169,39 @@ def test_still_unsure_after_retest_is_failed():
     run_until(station, State.SORTING)
     assert station.retests == StationController.MAX_RETESTS
     assert station.verdict == "FAIL"
+
+
+
+def test_sorted_unit_is_logged_and_station_goes_back_to_idle():
+    station = station_with_one_block(Block(8), Arm(ArmParams()))
+    run_until(station, State.SORTING)
+    run_until(station, State.IDLE)
+    (result,) = station.results  # exactly one record
+    assert result.block_id == 8
+    assert result.verdict == "PASS"
+    assert result.correct
+    assert len(result.readings) == 4
+    # picked up at 5.0 s; bench -> pass bin turns the shoulder 1.305 rad = 0.65 s,
+    # so it lands at about 6.1 + 0.7 = 6.8 s
+    assert result.started == pytest.approx(5.0, abs=0.1)
+    assert result.finished == pytest.approx(6.8, abs=0.1)
+    assert station.current_block is None
+
+
+def test_three_units_end_to_end():
+    """Milestone 1: units flow from the belt through testing into the right bins."""
+    conveyor = Conveyor()
+    blocks = [Block(1), Block(2, {"torque"}), Block(3)]
+    station = StationController(conveyor, Arm(ArmParams()), no_noise_steps(), BayesianRule(),
+                                random.Random(1))
+    fed = 0
+    while len(station.results) < 3 and station.time < 120:
+        # feed a new block every 4 s, like units arriving from the line
+        if fed < len(blocks) and station.time >= 4.0 * fed:
+            conveyor.put(blocks[fed])
+            fed += 1
+        station.step(0.1)
+    assert [r.block_id for r in station.results] == [1, 2, 3]
+    assert [r.verdict for r in station.results] == ["PASS", "FAIL", "PASS"]
+    assert [r.retests for r in station.results] == [0, 1, 0]
+    assert all(r.correct for r in station.results)

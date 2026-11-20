@@ -53,6 +53,24 @@ class StationLayout:
                 "pass_bin": self.pass_bin, "fail_bin": self.fail_bin}
 
 
+@dataclass(frozen=True)
+class UnitResult:
+    """The record kept for one unit once it has been sorted."""
+
+    block_id: int
+    faults: frozenset[str]  # hidden truth, kept only for scoring (escapes, false scraps)
+    verdict: str  # "PASS" or "FAIL"
+    readings: tuple[Reading, ...]  # every reading taken, in order
+    retests: int  # extra rounds of testing it needed
+    started: float  # time the arm picked it up (s)
+    finished: float  # time it landed in a bin (s)
+
+    @property
+    def correct(self) -> bool:
+        """True if the verdict matches the hidden truth."""
+        return (self.verdict == "FAIL") == bool(self.faults)
+
+
 class StationController:
     """Runs the test station one time step at a time."""
 
@@ -89,6 +107,8 @@ class StationController:
         self._readings: list[Reading] = []  # readings taken on the current block
         self._retests = 0  # extra rounds of testing the current block has had
         self._verdict: str | None = None  # the final verdict for the current block
+        self._started = 0.0  # time the current block was picked up
+        self._results: list[UnitResult] = []  # one record per finished unit
         # The arm waits at the pick point, ready for the first block
         self._arm.move_to(*layout.pick)
 
@@ -122,6 +142,11 @@ class StationController:
         """Final verdict for the current block, "PASS" or "FAIL", or None if not decided."""
         return self._verdict
 
+    @property
+    def results(self) -> tuple[UnitResult, ...]:
+        """Records of every unit sorted so far (read-only copy)."""
+        return tuple(self._results)
+
     def step(self, dt: float) -> None:
         """Advance the whole station by dt seconds, then update the state."""
         if dt < 0:
@@ -139,6 +164,7 @@ class StationController:
                 block = self._conveyor.pop_ready()
                 if block is not None:
                     self._block = block
+                    self._started = self._time
                     self._arm.move_to(*self._layout.bench)
                     self._state = State.LOADING
 
@@ -166,3 +192,22 @@ class StationController:
             bin_point = self._layout.pass_bin if self._verdict == "PASS" else self._layout.fail_bin
             self._arm.move_to(*bin_point)
             self._state = State.SORTING
+
+        elif self._state == State.SORTING:
+            # The unit is in its bin once the arm has stopped there: record it, start over
+            if not self._arm.is_moving:
+                self._results.append(UnitResult(
+                    block_id=self._block.id,
+                    faults=self._block.faults,
+                    verdict=self._verdict,
+                    readings=tuple(self._readings),
+                    retests=self._retests,
+                    started=self._started,
+                    finished=self._time,
+                ))
+                self._block = None
+                self._readings = []
+                self._retests = 0
+                self._verdict = None
+                self._arm.move_to(*self._layout.pick)
+                self._state = State.IDLE
