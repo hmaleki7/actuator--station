@@ -1,0 +1,133 @@
+"""Checks for the station controller."""
+
+import random
+
+import pytest
+
+from station.arm import Arm, ArmParams
+from station.block import Block
+from station.controller import State, StationController, StationLayout
+from station.conveyor import Conveyor
+from station.rules import BayesianRule
+from station.contracts import TEST_SPECS
+from station.steps import (
+    BacklashStep,
+    FrictionStep,
+    StepSpec,
+    TemperatureStep,
+    TorqueStep,
+)
+
+def make_station() -> StationController:
+    """A station with default parts and a fixed seed."""
+    steps = [TorqueStep(), BacklashStep(), FrictionStep(), TemperatureStep()]
+    return StationController(Conveyor(), Arm(ArmParams()), steps, BayesianRule(), random.Random(1))
+
+
+def test_starts_idle_at_time_zero():
+    station = make_station()
+    assert station.state == State.IDLE
+    assert station.time == 0.0
+
+
+def test_step_advances_time():
+    station = make_station()
+    for _ in range(10):
+        station.step(0.1)
+    assert station.time == pytest.approx(1.0)
+
+
+def test_step_moves_the_belt():
+    conveyor = Conveyor(speed=0.2)
+    block = Block(1)
+    conveyor.put(block)
+    station = StationController(conveyor, Arm(ArmParams()), [TorqueStep()], BayesianRule(),
+                                random.Random(1))
+    station.step(0.1)
+    assert block.x == pytest.approx(0.02)  # 0.2 m/s * 0.1 s
+
+
+def test_negative_dt_rejected():
+    with pytest.raises(ValueError):
+        make_station().step(-0.1)
+
+
+
+def run_until(station: StationController, state: State, dt: float = 0.1, limit: float = 60.0) -> None:
+    """Step the station until it reaches the given state (or give up after limit seconds)."""
+    while station.state != state and station.time < limit:
+        station.step(dt)
+
+
+def test_arm_goes_to_pick_point_at_start():
+    arm = Arm(ArmParams())
+    station = StationController(Conveyor(), arm, [TorqueStep()], BayesianRule(), random.Random(1))
+    for _ in range(20):  # 2 s, plenty for the 0.72 s move
+        station.step(0.1)
+    assert arm.position == pytest.approx((0.7, -0.3), abs=1e-9)
+
+
+def test_stays_idle_with_empty_belt():
+    station = make_station()
+    for _ in range(100):
+        station.step(0.1)
+    assert station.state == State.IDLE
+    assert station.current_block is None
+
+
+def test_block_at_end_of_belt_starts_loading():
+    conveyor = Conveyor(length=1.0, speed=0.2)
+    block = Block(7)
+    conveyor.put(block)
+    arm = Arm(ArmParams())
+    station = StationController(conveyor, arm, [TorqueStep()], BayesianRule(), random.Random(1))
+    run_until(station, State.LOADING)
+    # 1.0 m at 0.2 m/s = 5.0 s; the station notices within one step
+    assert station.time == pytest.approx(5.0, abs=0.1)
+    assert station.current_block is block
+    assert arm.is_moving  # on its way to the bench
+
+
+def test_unreachable_layout_rejected():
+    with pytest.raises(ValueError):
+        StationController(Conveyor(), Arm(ArmParams()), [TorqueStep()], BayesianRule(),
+                          random.Random(1), StationLayout(bench=(2.0, 0.0)))
+
+
+
+def no_noise_steps() -> list:
+    """The four steps with sigma = 0, so readings are exactly the good or faulty mean."""
+    classes = [TorqueStep, BacklashStep, FrictionStep, TemperatureStep]
+    return [c(StepSpec(TEST_SPECS[c.name]["good_mean"], TEST_SPECS[c.name]["bad_mean"], 0.0))
+            for c in classes]
+
+
+def station_with_one_block(block: Block, arm: Arm) -> StationController:
+    """A station with one block on the belt and noise-free test steps."""
+    conveyor = Conveyor(length=1.0, speed=0.2)
+    conveyor.put(block)
+    return StationController(conveyor, arm, no_noise_steps(), BayesianRule(), random.Random(1))
+
+
+def test_arm_at_bench_starts_testing():
+    arm = Arm(ArmParams())
+    station = station_with_one_block(Block(1), arm)
+    run_until(station, State.TESTING)
+    # Loading starts at 5.0 s; pick -> bench turns the shoulder 1.647 rad at 2 rad/s
+    # = 0.82 s, which is 9 steps of 0.1 s, so testing starts at about 5.9 s
+    assert station.time == pytest.approx(5.9, abs=0.1)
+    assert arm.position == pytest.approx((0.2, 0.7), abs=1e-9)
+
+
+def test_good_block_gets_one_good_reading_per_step():
+    station = station_with_one_block(Block(2), Arm(ArmParams()))
+    run_until(station, State.DECIDING)
+    assert station.readings == (("torque", 10.0), ("backlash", 1.0),
+                                ("friction", 0.30), ("temperature", 20.0))
+
+
+def test_faulty_block_reads_bad_only_on_its_faulty_test():
+    station = station_with_one_block(Block(3, {"friction"}), Arm(ArmParams()))
+    run_until(station, State.DECIDING)
+    assert dict(station.readings) == {"torque": 10.0, "backlash": 1.0,
+                                      "friction": 0.60, "temperature": 20.0}
