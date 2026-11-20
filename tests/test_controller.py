@@ -8,7 +8,7 @@ from station.arm import Arm, ArmParams
 from station.block import Block
 from station.controller import State, StationController, StationLayout
 from station.conveyor import Conveyor
-from station.rules import BayesianRule
+from station.rules import BayesianRule, DecisionRule
 from station.contracts import TEST_SPECS
 from station.steps import (
     BacklashStep,
@@ -131,3 +131,41 @@ def test_faulty_block_reads_bad_only_on_its_faulty_test():
     run_until(station, State.DECIDING)
     assert dict(station.readings) == {"torque": 10.0, "backlash": 1.0,
                                       "friction": 0.60, "temperature": 20.0}
+
+
+
+class AlwaysUnsure(DecisionRule):
+    """A stand-in rule for testing: it never makes up its mind."""
+
+    def _judge_test(self, values: list[float], spec: dict) -> str:
+        return "CONTINUE"
+
+
+def test_good_block_passes_first_time():
+    arm = Arm(ArmParams())
+    station = station_with_one_block(Block(4), arm)
+    run_until(station, State.SORTING)
+    assert station.verdict == "PASS"
+    assert station.retests == 0
+    assert station.time == pytest.approx(6.1, abs=0.1)  # deciding at 6.0, sorting one step later
+    assert arm.is_moving  # on its way to the pass bin
+
+
+def test_faulty_block_needs_a_retest_then_fails():
+    # One friction reading at the faulty mean gives P(faulty) of about 54%: not sure,
+    # so the Bayesian rule asks again. After two such readings it is about 99%: FAIL.
+    station = station_with_one_block(Block(5, {"friction"}), Arm(ArmParams()))
+    run_until(station, State.SORTING)
+    assert station.retests == 1
+    assert len(station.readings) == 8  # two rounds of four tests
+    assert station.verdict == "FAIL"
+
+
+def test_still_unsure_after_retest_is_failed():
+    conveyor = Conveyor()
+    conveyor.put(Block(6))
+    station = StationController(conveyor, Arm(ArmParams()), no_noise_steps(), AlwaysUnsure(),
+                                random.Random(1))
+    run_until(station, State.SORTING)
+    assert station.retests == StationController.MAX_RETESTS
+    assert station.verdict == "FAIL"

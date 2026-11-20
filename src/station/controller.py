@@ -56,6 +56,8 @@ class StationLayout:
 class StationController:
     """Runs the test station one time step at a time."""
 
+    MAX_RETESTS = 1  # how many extra rounds of testing a unit may get before it is failed
+
     def __init__(self, conveyor: Conveyor, arm: Arm, steps: list[TestStep],
                  rule: DecisionRule, rng: random.Random,
                  layout: StationLayout = StationLayout()) -> None:
@@ -85,6 +87,8 @@ class StationController:
         self._time = 0.0
         self._block: Block | None = None  # the block being handled, if any
         self._readings: list[Reading] = []  # readings taken on the current block
+        self._retests = 0  # extra rounds of testing the current block has had
+        self._verdict: str | None = None  # the final verdict for the current block
         # The arm waits at the pick point, ready for the first block
         self._arm.move_to(*layout.pick)
 
@@ -107,6 +111,16 @@ class StationController:
     def readings(self) -> tuple[Reading, ...]:
         """Readings taken on the current block so far (read-only copy)."""
         return tuple(self._readings)
+
+    @property
+    def retests(self) -> int:
+        """Extra rounds of testing the current block has had (read-only)."""
+        return self._retests
+
+    @property
+    def verdict(self) -> str | None:
+        """Final verdict for the current block, "PASS" or "FAIL", or None if not decided."""
+        return self._verdict
 
     def step(self, dt: float) -> None:
         """Advance the whole station by dt seconds, then update the state."""
@@ -138,3 +152,17 @@ class StationController:
             for test_step in self._steps:
                 self._readings.append(test_step.measure(self._block, self._rng))
             self._state = State.DECIDING
+
+        elif self._state == State.DECIDING:
+            # The rules return the strings "PASS", "FAIL" or "CONTINUE"
+            result = self._rule.decide(self._readings)
+            if result == "CONTINUE" and self._retests < self.MAX_RETESTS:
+                # Not sure yet: test the block again; new readings add to the old ones
+                self._retests += 1
+                self._state = State.TESTING
+                return
+            # Still not sure after the last retest: fail it, to be safe
+            self._verdict = "PASS" if result == "PASS" else "FAIL"
+            bin_point = self._layout.pass_bin if self._verdict == "PASS" else self._layout.fail_bin
+            self._arm.move_to(*bin_point)
+            self._state = State.SORTING
