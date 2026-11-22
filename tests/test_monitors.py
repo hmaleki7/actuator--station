@@ -1,5 +1,5 @@
 import pytest
-from station.monitors import EWMAMonitor
+from station.monitors import EWMAMonitor, CusumMonitor
 
 # On target for five batches, then the true average drops to 9.85 from batch 6.
 BATCH_MEANS = [10.05, 9.95, 10.08, 9.92, 10.03, 9.90,
@@ -39,3 +39,25 @@ def test_reset_puts_the_monitor_back_on_target():
     assert monitor.z == monitor.target
     assert monitor.update(10.0) is False      # a normal batch no longer alarms
 
+def test_story_alarms_at_correct_batch():
+    """A slow drift alarms after several batches, never before, and stays in alarm."""
+    monitor = CusumMonitor()
+    alarms = []
+    for x in BATCH_MEANS:
+        alarms.append(monitor.update(x))
+    assert alarms == [False] * 10 + [True, True]
+
+def test_drift_upward_also_alarms():
+    """A Sudden big drop alarm fast, a bigger shortfall fills bucket faster"""
+    monitor = CusumMonitor()
+    alarms = [monitor.update(9.7) for _ in range(5)]
+    assert alarms == [False, False, True, True, True]
+
+def test_reset_empties_the_bucket():
+    """After reset the bucket is empty, so a normal batch does not alarm."""
+    monitor = CusumMonitor()
+    alarms = [monitor.update(9.7) for _ in range(5)]
+    assert alarms[-1]                # the drop filled the bucket and set off the alarm
+    monitor.reset()
+    assert monitor.S == 0.0          # bucket is empty again
+    assert not monitor.update(10.0)  # a normal batch does not alarm

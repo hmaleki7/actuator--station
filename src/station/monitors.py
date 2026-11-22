@@ -66,6 +66,57 @@ class EWMAMonitor:
         """
          self.z = self.target
 
+
+class CusumMonitor:
+    """Watch batch averages with a cumulative sum (CUSUM) of shortfalls.
+
+    Raise an alarm when batch averages keep coming in too low, lets say we have 
+    an empty bucket each batch that is too low adds a little water, and each
+    good batch lets a little drain out. One bad batch won't overflow it, but a
+    long run of low batches will, and then the alarm goes off.
+    It only watches for drops (weaker motors). Batches that are too high do nothing.
+    """
+
+    def __init__(self, target: float = 10.0, k: float = 0.5, h: float = 5.0 , sigma_batch: float = 0.112) -> None:
+        """Set up the monitor.
+
+        Args:
+            target: what a healthy batch averages (10.0 N·m for torque).
+            k: how much a batch can be low and still count as normal noise.
+                The bucket only fills by the amount beyond this.
+            h: how full the bucket can get before the alarm goes off.
+            sigma_batch: how much one batch average normally wobbles (0.112).
+        """
+        self.target = target
+        self.k = k
+        self.h = h
+        self.sigma_batch = sigma_batch
+        self.S = 0.0
+
+    def update(self, batch_mean: float) -> bool:
+        """Add one batch to the bucket. Return True if the alarm is on.
+
+        The lower the batch is below target, the more the bucket fills. A good
+        batch drains it a little, but never below empty.
+
+        Args:
+            batch_mean: the average reading of the newest batch.
+
+        Returns:
+            True if the bucket is fuller than h, otherwise False.
+        """
+        score = (self.target - batch_mean)/self.sigma_batch - self.k
+        self.S = max(0.0, self.S + score)
+        return self.S > self.h
+
+    def reset(self) -> None:
+        """Empty the bucket, so the monitor starts fresh after an alarm."""
+        self.S = 0
+
+
+    
+          
+
 if __name__ == "__main__":
     monitor = EWMAMonitor()
     print("limit:", monitor.limit)                 # about 0.112
@@ -80,4 +131,3 @@ if __name__ == "__main__":
         alarm = monitor.update(x)
         print(i, x, round(monitor.z, 3), alarm)
 
-    
