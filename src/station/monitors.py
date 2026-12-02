@@ -114,8 +114,54 @@ class CusumMonitor:
         self.S = 0
 
 
-    
-          
+def batch_means(results, batch_size = 20) -> list[float]:
+    """Turn unit results into a list of batch averages of torque.
+
+    Only the first torque reading of each unit is used, because retest
+    readings come from suspicious units and would pull the average down.
+    Only full batches count. The incomplete last group is dropped, because
+    its average is noisier.
+
+    Args:
+        results: units, each with a .readings list of (name, value) pairs.
+        batch_size: how many units go into one average.
+
+    Returns:
+        One average per full batch, in order.
+    """ 
+    torque_per_unit = []
+    for unit in results:
+        for name, value in unit.readings:
+            if name == "torque":
+                torque_per_unit.append(value)
+                break
+    means = []
+    for i in range(0, len(torque_per_unit) - batch_size + 1, batch_size):
+        group = torque_per_unit[i:i + batch_size]
+        means.append(sum(group) / batch_size)
+    return means
+
+
+def first_alarm_batches(means: list[float], monitors: dict) -> dict:
+    """Find the batch on where each monitor first raises its alarm.
+
+    Every monitor sees the same batch averages, in order. Only the first
+    alarm is kept, and batches are counted from 1.
+
+    Args:
+        means: batch averages, oldest first.
+        monitors: name -> monitor, each with an update(batch_mean) method.
+
+    Returns:
+        name -> batch number of the first alarm, or None if it never alarmed.
+    """
+    first_alarms = {name: None for name in monitors}
+    for batch_number, mean in enumerate(means, start=1):
+        for name, monitor in monitors.items():
+            alarm = monitor.update(mean)
+            if alarm and first_alarms[name] is None:
+                first_alarms[name] = batch_number
+    return first_alarms
 
 if __name__ == "__main__":
     monitor = EWMAMonitor()
