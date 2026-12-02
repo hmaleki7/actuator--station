@@ -12,19 +12,7 @@ looks faulty, the whole unit is scrapped.
 from __future__ import annotations
 import math
 from abc import ABC, abstractmethod
-
-
-# Agreed numbers for each test (see the workflow doc). Will move to contracts.py later.
-TEST_SPECS = {
-    "torque":      {"good_mean": 10.0, "bad_mean": 8.5,  "sigma": 0.5},   # N·m, bad reads lower
-    "backlash":    {"good_mean": 1.0,  "bad_mean": 3.0,  "sigma": 0.67},  # arcmin, bad reads higher
-    "friction":    {"good_mean": 0.30, "bad_mean": 0.60, "sigma": 0.10},  # N·m, bad reads higher
-    "temperature": {"good_mean": 20.0, "bad_mean": 30.0, "sigma": 3.3},   # °C rise, bad reads higher
-}
-PRIOR_BAD = 0.05   # chance a unit has at least one fault (agreed assumption)
-# Chance a unit is faulty on one test. A unit is fault-free only if all four tests
-# are fine, so (1 - q)^4 = 0.95, which gives q = 1 - 0.95^(1/4) ≈ 0.0127.
-PRIOR_PER_TEST = 1 - (1 - PRIOR_BAD) ** (1 / 4)
+from station.contracts import PRIOR_PER_TEST, TEST_SPECS
 
 
 def normal_pdf(x: float, mean: float, sigma: float) -> float:

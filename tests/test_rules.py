@@ -4,8 +4,8 @@ Each test uses readings whose answer we worked out by hand from the torque
 numbers (good 10.0, bad 8.5, sigma 0.5, 5% bad).
 """
 
-import pytest, math
-from station.rules import BayesianRule, SPRTRule, DecisionRule, normal_pdf, PRIOR_PER_TEST, TEST_SPECS
+import pytest, math, random
+from station.rules import BayesianRule, SPRTRule, DecisionRule, FixedThresholdRule, normal_pdf, PRIOR_PER_TEST, TEST_SPECS
 
 # A good reading on every test, each right on that test's good average (from TEST_SPECS)
 ALL_GOOD = [("torque", 10.0), ("backlash", 1.0), ("friction", 0.30), ("temperature", 20.0)]
@@ -136,3 +136,22 @@ def test_parent_cannot_be_created_directly():
     """
     with pytest.raises(TypeError):
         DecisionRule()
+
+def test_fixed_threshold_direction_follows_the_specs():
+    """The fixed line fails low torque but high backlash, so direction comes from TEST_SPECS."""
+    rule = FixedThresholdRule()
+    assert rule._judge_test([9.0], TEST_SPECS["torque"]) == "FAIL"     # below 9.25
+    assert rule._judge_test([9.5], TEST_SPECS["torque"]) == "PASS"     # above 9.25
+    assert rule._judge_test([2.5], TEST_SPECS["backlash"]) == "FAIL"   # above 2.0
+    assert rule._judge_test([1.5], TEST_SPECS["backlash"]) == "PASS"   # below 2.0
+
+
+def test_fixed_threshold_falsely_scraps_about_24_percent_of_good_units():
+    """Each line is about 1.5 sigma from the good mean, so a good test fails 6.68% of the
+    time and a good unit (4 tests) fails 1 - 0.9332^4 = 24.2% of the time."""
+    rule, rng = FixedThresholdRule(), random.Random(3)
+    n, scrapped = 20_000, 0
+    for _ in range(n):
+        readings = [(name, rng.gauss(s["good_mean"], s["sigma"])) for name, s in TEST_SPECS.items()]
+        scrapped += rule.decide(readings) == "FAIL"
+    assert scrapped / n == pytest.approx(0.242, abs=0.01)
