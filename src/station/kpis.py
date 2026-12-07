@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from station.controller import UnitResult
-
+from station.cost import count_outcomes
 
 @dataclass(frozen=True)
 class Kpis:
@@ -19,7 +19,6 @@ class Kpis:
 
     units: int
     passed: int
-    failed: int
     faulty_units: int  # units that really had a fault (hidden truth)
     escapes: int  # faulty units that were passed: the costly mistake
     false_scraps: int  # good units that were failed: wasted product
@@ -42,7 +41,12 @@ class Kpis:
         """Share of good units that were failed (0 if there were none)."""
         good_units = self.units - self.faulty_units
         return self.false_scraps / good_units if good_units else 0.0
-
+  
+    @property
+    def failed(self) -> int:
+        """Number of units that were failed."""
+        return self.units - self.passed
+    
     @property
     def retests_per_unit(self) -> float:
         """Average extra rounds of testing per unit."""
@@ -62,13 +66,13 @@ def compute_kpis(results: tuple[UnitResult, ...]) -> Kpis:
     """
     if not results:
         raise ValueError("no results to compute KPIs from")
+    counts = count_outcomes(results)
     return Kpis(
         units=len(results),
-        passed=sum(r.verdict == "PASS" for r in results),
-        failed=sum(r.verdict == "FAIL" for r in results),
-        faulty_units=sum(bool(r.faults) for r in results),
-        escapes=sum(bool(r.faults) and r.verdict == "PASS" for r in results),
-        false_scraps=sum(not r.faults and r.verdict == "FAIL" for r in results),
+        passed=counts["good_pass"] + counts["escape"],
+        faulty_units=counts["caught"] + counts["escape"],
+        escapes=counts["escape"],
+        false_scraps=counts["false_scrap"],
         retests=sum(r.retests for r in results),
         mean_cycle_time=sum(r.finished - r.started for r in results) / len(results),
         run_time=max(r.finished for r in results),
