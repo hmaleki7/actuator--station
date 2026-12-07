@@ -73,12 +73,9 @@ class UnitResult:
 
 class StationController:
     """Runs the test station one time step at a time."""
-
-    MAX_RETESTS = 1  # how many extra rounds of testing a unit may get before it is failed
-
     def __init__(self, conveyor: Conveyor, arm: Arm, steps: list[TestStep],
                  rule: DecisionRule, rng: random.Random,
-                 layout: StationLayout = StationLayout()) -> None:
+                 layout: StationLayout = StationLayout(), max_retests: int = 1) -> None:
         """Create a controller in the IDLE state.
 
         Args:
@@ -88,6 +85,7 @@ class StationController:
             rule: the decision rule that turns readings into a verdict.
             rng: the one seeded random generator for the whole run.
             layout: where the pick point, bench and bins are.
+            max retests: how many extra rounds of testing a unit can get before it's failed.
 
         Raises:
             ValueError: if any point in the layout is out of the arm's reach.
@@ -101,6 +99,7 @@ class StationController:
         self._rule = rule
         self._rng = rng
         self._layout = layout
+        self._max_retests = max_retests
         self._state = State.IDLE
         self._time = 0.0
         self._block: Block | None = None  # the block being handled, if any
@@ -182,7 +181,7 @@ class StationController:
         elif self._state == State.DECIDING:
             # The rules return the strings "PASS", "FAIL" or "CONTINUE"
             result = self._rule.decide(self._readings)
-            if result == "CONTINUE" and self._retests < self.MAX_RETESTS:
+            if result == "CONTINUE" and self._retests < self._max_retests:
                 # Not sure yet: test the block again; new readings add to the old ones
                 self._retests += 1
                 self._state = State.TESTING

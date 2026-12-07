@@ -165,9 +165,9 @@ def test_still_unsure_after_retest_is_failed():
     conveyor = Conveyor()
     conveyor.put(Block(6))
     station = StationController(conveyor, Arm(ArmParams()), no_noise_steps(), AlwaysUnsure(),
-                                random.Random(1))
+                                random.Random(1), max_retests=3)
     run_until(station, State.SORTING)
-    assert station.retests == StationController.MAX_RETESTS
+    assert station.retests == 3
     assert station.verdict == "FAIL"
 
 
