@@ -6,7 +6,7 @@ import pytest
 
 from station.conveyor import Conveyor
 from station.generator import UnitGenerator
-from station.rules import BayesianRule, FixedThresholdRule
+from station.rules import BayesianRule, FixedThresholdRule, SPRTRule
 from station.run import Feeder, run_station
 
 
@@ -56,3 +56,10 @@ def test_every_rule_sees_the_same_units():
     fixed = run_station(50, FixedThresholdRule(), seed=2)
     bayes = run_station(50, BayesianRule(), seed=2)
     assert [r.faults for r in fixed] == [r.faults for r in bayes]
+
+
+def test_more_retests_scrap_fewer_units():
+    """SPRT often needs more than one retest, so a higher limit fails fewer units."""
+    few = run_station(50, SPRTRule(), seed=2, max_retests=1)
+    many = run_station(50, SPRTRule(), seed=2, max_retests=6)
+    assert sum(r.verdict == "FAIL" for r in few) > sum(r.verdict == "FAIL" for r in many)

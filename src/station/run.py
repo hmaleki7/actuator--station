@@ -58,7 +58,8 @@ class Feeder:
 
 
 def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float = 4.0,
-                dt: float = 0.1, time_limit: float = 10_000.0) -> tuple[UnitResult, ...]:
+                dt: float = 0.1, time_limit: float = 10_000.0,
+                max_retests: int = 1) -> tuple[UnitResult, ...]:
     """Run the station until n_units have been sorted and return their records.
 
     Args:
@@ -68,6 +69,7 @@ def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float
         interval: seconds between units arriving on the belt.
         dt: simulation time step in seconds.
         time_limit: give up after this much simulated time, in case something is stuck.
+        max_retests: how many extra rounds of testing a unit may get before it is failed.
 
     Raises:
         RuntimeError: if the units are not all sorted within time_limit.
@@ -79,7 +81,7 @@ def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float
     noise_rng = random.Random(seed + 10_000)
     conveyor = Conveyor()
     steps = [TorqueStep(), BacklashStep(), FrictionStep(), TemperatureStep()]
-    station = StationController(conveyor, Arm(ArmParams()), steps, rule, noise_rng)
+    station = StationController(conveyor, Arm(ArmParams()), steps, rule, noise_rng, max_retests= max_retests)
     feeder = Feeder(conveyor, UnitGenerator(unit_rng), interval, n_units)
 
     while len(station.results) < n_units:
