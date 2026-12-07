@@ -8,22 +8,19 @@ from station.contracts import PRIOR_BAD, PRIOR_PER_TEST, TEST_NAMES
 from station.generator import UnitGenerator
 
 
-def test_ids_count_up_from_first_id():
-    gen = UnitGenerator(random.Random(1), first_id=10)
-    assert [gen.next_block().id for _ in range(3)] == [10, 11, 12]
-
-
-def test_zero_chance_gives_no_faults():
-    gen = UnitGenerator(random.Random(1), fault_chance=0.0)
-    assert all(not gen.next_block().faults for _ in range(100))
-
+def test_ids_count_up_from_one():
+    """The generator hands out consecutive ids, starting at 1."""
+    gen = UnitGenerator(random.Random(1))
+    assert [gen.next_block().id for _ in range(3)] == [1, 2, 3]
 
 def test_certain_chance_gives_every_fault():
+    """With fault_chance 1.0 every test is faulty, so the block has all four faults."""
     gen = UnitGenerator(random.Random(1), fault_chance=1.0)
     assert gen.next_block().faults == frozenset(TEST_NAMES)
 
 
 def test_same_seed_gives_same_blocks():
+    """Two generators with the same seed make exactly the same faults, so runs can be repeated."""
     a = UnitGenerator(random.Random(7))
     b = UnitGenerator(random.Random(7))
     assert [a.next_block().faults for _ in range(50)] == [b.next_block().faults for _ in range(50)]

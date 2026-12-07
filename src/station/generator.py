@@ -17,15 +17,12 @@ from station.contracts import PRIOR_PER_TEST, TEST_NAMES
 class UnitGenerator:
     """Produces blocks one at a time, with random hidden faults."""
 
-    def __init__(self, rng: random.Random, fault_chance: float = PRIOR_PER_TEST,
-                 tests: tuple[str, ...] = TEST_NAMES, first_id: int = 1) -> None:
+    def __init__(self, rng: random.Random, fault_chance: float = PRIOR_PER_TEST) -> None:
         """Set up the generator.
 
         Args:
             rng: the one seeded random generator for the whole run.
             fault_chance: chance that a unit is faulty on any one test.
-            tests: the names of the tests a unit can fail.
-            first_id: id number of the first block made.
 
         Raises:
             ValueError: if fault_chance is not between 0 and 1.
@@ -34,17 +31,13 @@ class UnitGenerator:
             raise ValueError("fault_chance must be between 0 and 1")
         self._rng = rng
         self._fault_chance = fault_chance
-        self._tests = tuple(tests)
-        self._next_id = first_id
-
-    @property
-    def fault_chance(self) -> float:
-        """Chance that a unit is faulty on any one test (read-only)."""
-        return self._fault_chance
-
+        self._next_id = 1
+    
     def next_block(self) -> Block:
         """Make the next block: a new id and a random set of faults (often empty)."""
-        faults = {test for test in self._tests if self._rng.random() < self._fault_chance}
+        faults = {test for test in TEST_NAMES if self._rng.random() < self._fault_chance}
         block = Block(self._next_id, faults)
         self._next_id += 1
-        return block
+        return block   
+
+ 
