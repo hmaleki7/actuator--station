@@ -18,6 +18,7 @@ from station.generator import UnitGenerator
 from station.kpis import compute_kpis
 from station.rules import BayesianRule, DecisionRule, FixedThresholdRule, SPRTRule
 from station.steps import BacklashStep, FrictionStep, TemperatureStep, TorqueStep
+from station.cost import count_outcomes, total_cost
 
 
 class Feeder:
@@ -94,13 +95,17 @@ def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float
 
 
 if __name__ == "__main__":
-    N_UNITS, SEED = 500, 1
+    N_UNITS, SEED = 1000, 1
     print(f"{N_UNITS} units, seed {SEED}, same units for every rule\n")
-    print(f"{'rule':<20}{'yield':>7}{'escapes':>9}{'false scraps':>15}"
-          f"{'retests/unit':>14}{'cycle s':>9}{'units/h':>9}")
-    for rule in (FixedThresholdRule(), BayesianRule(), SPRTRule()):
-        k = compute_kpis(run_station(N_UNITS, rule, seed=SEED))
-        print(f"{type(rule).__name__:<20}{k.yield_rate:>7.1%}"
-              f"{k.escapes:>4} of {k.faulty_units:<2}"
-              f"{k.false_scraps:>7} ({k.false_scrap_rate:5.1%})"
-              f"{k.retests_per_unit:>14.2f}{k.mean_cycle_time:>9.2f}{k.throughput_per_hour:>9.0f}")
+    print(f"{'rule':<20}{'max retests':>12}{'yield':>7}{'escapes':>9}{'false scraps':>15}"
+          f"{'retests/unit':>14}{'cost':>8}{'cost/unit':>11}{'cycle s':>9}")
+    for max_retests in (1,2,3):
+        for rule in (FixedThresholdRule(), BayesianRule(), SPRTRule()):
+            results = run_station(N_UNITS, rule, seed=SEED, max_retests=max_retests)
+            k = compute_kpis(results)
+            cost = total_cost(count_outcomes(results))
+            print(f"{type(rule).__name__:<20}{max_retests:>12}{k.yield_rate:>7.1%}"
+                f"{k.escapes:>4} of {k.faulty_units:<2}"
+                f"{k.false_scraps:>7} ({k.false_scrap_rate:5.1%})"
+                f"{k.retests_per_unit:>14.2f}{cost:>8.0f}{cost / N_UNITS:>11.2f}"
+                f"{k.mean_cycle_time:>9.2f}")
