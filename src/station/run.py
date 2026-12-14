@@ -18,6 +18,7 @@ from station.generator import UnitGenerator
 from station.kpis import compute_kpis
 from station.rules import BayesianRule, DecisionRule, FixedThresholdRule, SPRTRule
 from station.steps import BacklashStep, FrictionStep, TemperatureStep, TorqueStep
+from station.cost import count_outcomes, total_cost
 
 
 class Feeder:
@@ -58,7 +59,8 @@ class Feeder:
 
 
 def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float = 4.0,
-                dt: float = 0.1, time_limit: float = 10_000.0) -> tuple[UnitResult, ...]:
+                dt: float = 0.1, time_limit: float = 100_000.0,
+                max_retests: int = 1) -> tuple[UnitResult, ...]:
     """Run the station until n_units have been sorted and return their records.
 
     Args:
@@ -68,6 +70,7 @@ def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float
         interval: seconds between units arriving on the belt.
         dt: simulation time step in seconds.
         time_limit: give up after this much simulated time, in case something is stuck.
+        max_retests: how many extra rounds of testing a unit may get before it is failed.
 
     Raises:
         RuntimeError: if the units are not all sorted within time_limit.
@@ -79,7 +82,7 @@ def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float
     noise_rng = random.Random(seed + 10_000)
     conveyor = Conveyor()
     steps = [TorqueStep(), BacklashStep(), FrictionStep(), TemperatureStep()]
-    station = StationController(conveyor, Arm(ArmParams()), steps, rule, noise_rng)
+    station = StationController(conveyor, Arm(ArmParams()), steps, rule, noise_rng, max_retests= max_retests)
     feeder = Feeder(conveyor, UnitGenerator(unit_rng), interval, n_units)
 
     while len(station.results) < n_units:
@@ -92,13 +95,17 @@ def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float
 
 
 if __name__ == "__main__":
-    N_UNITS, SEED = 500, 1
+    N_UNITS, SEED = 5000, 1
     print(f"{N_UNITS} units, seed {SEED}, same units for every rule\n")
-    print(f"{'rule':<20}{'yield':>7}{'escapes':>9}{'false scraps':>15}"
-          f"{'retests/unit':>14}{'cycle s':>9}{'units/h':>9}")
-    for rule in (FixedThresholdRule(), BayesianRule(), SPRTRule()):
-        k = compute_kpis(run_station(N_UNITS, rule, seed=SEED))
-        print(f"{type(rule).__name__:<20}{k.yield_rate:>7.1%}"
-              f"{k.escapes:>4} of {k.faulty_units:<2}"
-              f"{k.false_scraps:>7} ({k.false_scrap_rate:5.1%})"
-              f"{k.retests_per_unit:>14.2f}{k.mean_cycle_time:>9.2f}{k.throughput_per_hour:>9.0f}")
+    print(f"{'rule':<20}{'max retests':>12}{'yield':>7}{'escapes':>9}{'false scraps':>15}"
+          f"{'retests/unit':>14}{'cost':>8}{'cost/unit':>11}{'cycle s':>9}")
+    for max_retests in (1,2,3,4):
+        for rule in (FixedThresholdRule(), BayesianRule(), SPRTRule()):
+            results = run_station(N_UNITS, rule, seed=SEED, max_retests=max_retests)
+            k = compute_kpis(results)
+            cost = total_cost(count_outcomes(results))
+            print(f"{type(rule).__name__:<20}{max_retests:>12}{k.yield_rate:>7.1%}"
+                f"{k.escapes:>4} of {k.faulty_units:<2}"
+                f"{k.false_scraps:>7} ({k.false_scrap_rate:5.1%})"
+                f"{k.retests_per_unit:>14.2f}{cost:>8.0f}{cost / N_UNITS:>11.2f}"
+                f"{k.mean_cycle_time:>9.2f}")

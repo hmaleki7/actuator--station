@@ -34,9 +34,9 @@ PRIOR_PER_TEST = 1 - (1 - PRIOR_BAD) ** (1 / 4)
 class Verdict(str, Enum):
     """What a decision rule concludes about a unit."""
 
-    PASS = "pass"  # unit is good, send to the good bin
-    FAIL = "fail"  # unit is bad, send to the reject bin
-    CONTINUE = "continue"  # not sure yet, test again
+    PASS = "PASS"  # unit is good, send to the good bin
+    FAIL = "FAIL"  # unit is bad, send to the reject bin
+    CONTINUE = "CONTINUE"  # not sure yet, test again
 
 
 # Reading takes a dataclass with step, value and its unit, 
