@@ -1,5 +1,4 @@
 """Figures for the report: cost against escape price, and monitor drift."""
-"""Figures for the report: cost against escape price, and monitor drift."""
 
 import random
 
@@ -46,8 +45,8 @@ def plot_cost_vs_escape_price(n_units: int = 1000, seed: int = 1, max_retests: i
     plt.close()
 
 
-def plot_monitor_drift(n_batches: int = 60, drift_start: int = 30,
-                       drift_per_batch: float = 0.02, sigma_batch: float = 0.112,
+def plot_monitor_drift(n_batches: int = 50, drift_start: int = 25,
+                       drift_per_batch: float = 0.02, sigma_batch: float = 0.05,
                        seed: int = 1, out_file: str = "monitor_drift.png") -> None:
     """Plot synthetic batch means with a slow torque drop and the first alarms.
 
@@ -59,7 +58,7 @@ def plot_monitor_drift(n_batches: int = 60, drift_start: int = 30,
         n_batches: how many batch means to make.
         drift_start: the number of on-target batches before the drop begins.
         drift_per_batch: how much the true mean falls each batch once drifting.
-        sigma_batch: spread of one batch mean (0.5 / sqrt(20) for batches of 20).
+        sigma_batch: spread of one batch mean for batches of 100.
         seed: random seed, so the plot can be repeated exactly.
         out_file: where to save the picture.
     """
@@ -69,7 +68,7 @@ def plot_monitor_drift(n_batches: int = 60, drift_start: int = 30,
         drop = max(0, i - drift_start) * drift_per_batch
         means.append(rng.gauss(10.0 - drop, sigma_batch))
 
-    alarms = first_alarm_batches(means, {"EWMA": EWMAMonitor(), "CUSUM": CusumMonitor()})
+    alarms = first_alarm_batches(means, {"EWMA": EWMAMonitor(sigma_batch=sigma_batch), "CUSUM": CusumMonitor(sigma_batch=sigma_batch)})
 
     plt.plot(range(1, n_batches + 1), means, "o-", color="gray", label="batch mean torque")
     plt.axvline(drift_start + 1, linestyle=":", color="black", label="drift starts")

@@ -59,7 +59,7 @@ class Feeder:
 
 
 def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float = 4.0,
-                dt: float = 0.1, time_limit: float = 10_000.0,
+                dt: float = 0.1, time_limit: float = 100_000.0,
                 max_retests: int = 1) -> tuple[UnitResult, ...]:
     """Run the station until n_units have been sorted and return their records.
 
@@ -95,11 +95,11 @@ def run_station(n_units: int, rule: DecisionRule, seed: int = 1, interval: float
 
 
 if __name__ == "__main__":
-    N_UNITS, SEED = 1000, 1
+    N_UNITS, SEED = 5000, 1
     print(f"{N_UNITS} units, seed {SEED}, same units for every rule\n")
     print(f"{'rule':<20}{'max retests':>12}{'yield':>7}{'escapes':>9}{'false scraps':>15}"
           f"{'retests/unit':>14}{'cost':>8}{'cost/unit':>11}{'cycle s':>9}")
-    for max_retests in (1,2,3):
+    for max_retests in (1,2,3,4):
         for rule in (FixedThresholdRule(), BayesianRule(), SPRTRule()):
             results = run_station(N_UNITS, rule, seed=SEED, max_retests=max_retests)
             k = compute_kpis(results)
