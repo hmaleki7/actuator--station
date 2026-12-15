@@ -1,105 +1,69 @@
 # Actuator End-of-Line Test Station Simulator
+# Hirad Maleki (#46175600) – GitHub: hmaleki7
+# Chris Vattathichirayil (#87106605) – GitHub: chriskvattath
+A discrete-time Python simulator of an end-of-line (EOL) test station for robot joint actuators. Units arrive on a conveyor, a two-link planar arm loads each one onto a test bench, and four test steps (torque, backlash, friction, thermal) return noisy measurements of each unit’s hidden condition. A decision rule classifies the unit as pass, fail or retest, the arm sorts it into a bin, and every result is logged to a database. Drift monitors detect a supplier shift, and repeated simulation runs compare the decision rules on cost, bench time and error rates. The system combines robotics, sensing, sequential control and statistical decision-making in one mechatronic application.
 
-A Python simulation of the last station on a production line for robot joint actuators. Units ride a conveyor to a test bench, get measured, and a decision rule judges whether each one passes or fails.
-
-## Setup
+## How to run
 
 ```
 python -m venv .venv
-.venv\Scripts\activate
-pip install pytest
+.venv\Scripts\Activate.ps1          
+pip install pytest matplotlib
+pytest                              # run all tests (from the project folder)
+cd src
+python -m station.run               # compare the three decision rules on 5000 units
+python -m station.plots             # make the report figures 
 ```
 
-Requires Python 3.9 or newer and pytest 7 or newer.
+## How a run works
 
-## Running the tests
+`run.py` is the entry point: it builds every part with one seed (one random
+generator for the units, a separate one for sensor noise, so every rule is judged
+on the same units), runs the controller until N units are sorted, and returns
+their records. 
 
-From the project root, with the venv active:
+## Where polymorphism is used
 
-```
-pytest
-```
+- **Test steps:** `TestStep` (abstract, `measure()`) → `GaussianStep` →
+  `TorqueStep`, `BacklashStep`, `FrictionStep`, `TemperatureStep`.
+- **Decision rules:** `DecisionRule` (abstract, `_judge_test()`) →
+  `FixedThresholdRule`, `BayesianRule`, `SPRTRule`. The base class combines the
+  four per-test verdicts the same way for every rule.
+- The controller holds a `list[TestStep]` and one `DecisionRule` and only calls
+  `measure()` and `decide()`, so any step or rule can be swapped in without
+  changing the controller. `run.py` uses this to run all three rules in a loop.
 
-`pytest.ini` points pytest at `src/`, so the tests can import the `station` package.
+## Files (`src/station/`)
 
-## Project structure
+| `contracts.py` | Shared agreements: `Verdict`, `Reading(name, value)`, `TestStep` base class, the `TEST_SPECS` numbers table |
+| `block.py` | One actuator unit: id, position, hidden set of faults |
+| `generator.py` | `UnitGenerator`: seeded blocks, each test faulty with about 1.27% chance (about 5% of units) |
+| `conveyor.py` | Belt that carries blocks to the pick point with a minimum gap |
+| `arm.py` | Two-link arm: forward/inverse kinematics, reach check, timed joint motion |
+| `steps.py` | The four test steps: good or faulty mean plus Gaussian sensor noise |
+| `rules.py` | Fixed-threshold, Bayesian and SPRT decision rules |
+| `controller.py` | `StationController` state machine, `StationLayout`, `UnitResult` record |
+| `run.py` | `Feeder`, `run_station()`, and the rule comparison script |
+| `kpis.py` | `compute_kpis()`: yield, escapes, false scraps, retests, cycle time, throughput |
+| `cost.py` | Scores the verdicts against the hidden truth (caught, escape, false scrap, good pass) and prices the mistakes; the base for the cost model and ROC curve |
+| `monitors.py` | `EWMAMonitor` and `CusumMonitor`: watch the average reading of each batch of units, so a small lasting supplier drift shows up even when no single unit looks bad; `first_alarm_batches()` |
+| `plots.py` | Report figures: each rule's cost per unit as the price of an escape changes, and monitor drift detection |
 
-```
-actuator--station/
-  pytest.ini
-  src/station/
-    __init__.py
-    block.py        # one actuator unit
-    conveyor.py     # belt that moves units to the bench
-    rules.py        # decision rules (in progress)
-  tests/
-    test_block.py
-    test_conveyor.py
-```
+Tests for each file are in `tests/`.
 
-## How it works
+# Expected output
+5000 units, seed 1, same units for every rule
 
-### Block (`block.py`)
+rule                 max retests  yield  escapes   false scraps  retests/unit    cost  cost/unit  cycle s
+FixedThresholdRule             1  71.6%  10 of 271   1159 (24.5%)          0.00   12590       2.52     1.71
+BayesianRule                   1  93.9%  36 of 271     68 ( 1.4%)          0.13    4280       0.86     1.81
+SPRTRule                       1  51.2%   1 of 271   2168 (45.8%)          0.91   21780       4.36     1.84
+FixedThresholdRule             2  71.6%  10 of 271   1159 (24.5%)          0.00   12590       2.52     1.71
+BayesianRule                   2  95.1%  37 of 271     13 ( 0.3%)          0.16    3830       0.77     1.82
+SPRTRule                       2  81.4%   0 of 271    657 (13.9%)          1.35    6570       1.31     2.01
+FixedThresholdRule             3  71.6%  10 of 271   1159 (24.5%)          0.00   12590       2.52     1.71
+BayesianRule                   3  95.3%  39 of 271      2 ( 0.0%)          0.17    3920       0.78     1.82
+SPRTRule                       3  90.9%   1 of 271    184 ( 3.9%)          1.46    1940       0.39     2.07
+FixedThresholdRule             4  71.6%  10 of 271   1159 (24.5%)          0.00   12590       2.52     1.71
+BayesianRule                   4  95.2%  34 of 271      2 ( 0.0%)          0.17    3420       0.68     1.82
 
-One actuator unit travelling through the station.
-
-| Field | Meaning |
-| --- | --- |
-| `id` | Unit number (read only) |
-| `is_bad` | Hidden truth: whether the unit is defective (read only). Only the test steps use it to produce readings; the decision rules never see it. |
-| `x`, `y` | Position in metres |
-
-### Conveyor (`conveyor.py`)
-
-A belt of fixed length that moves blocks along `x` at a constant speed.
-
-- `put(block)` places a block at the start of the belt (`x = 0`).
-- `tick(dt)` moves every block forward by `speed × dt`. A block stops at the end of the belt, and blocks behind it queue up, always keeping at least `spacing` between them.
-- `pop_ready()` hands over the front block once it reaches the end of the belt, otherwise returns `None`.
-
-Blocks are kept in arrival order: index 0 is the front of the belt.
-
-Default settings: length 1.0 m, speed 0.2 m/s, spacing 0.15 m. A block put on an empty belt reaches the end after 5 s.
-
-### Decision rules (`rules.py`)
-
-Judges a unit's test readings as PASS, FAIL or CONTINUE (test again). In progress; currently uses the torque test only.
-
-**Sensor noise and the bell curve.** No sensor is perfect: measuring the same unit twice gives slightly different numbers. That error comes from many small random effects added together (electrical noise, vibration, temperature, gripper position), and many small random errors add up to a bell-shaped (normal) distribution. Most readings land near the unit's true value, fewer land far away, and the spread is symmetric. This is the standard model for measurement noise.
-
-The spread is set by sigma (σ). For any bell curve, about 68% of readings fall within ±1σ of the true value, 95% within ±2σ, and 99.7% within ±3σ.
-
-**`normal_pdf(x, mean, sigma)`** returns the probability density of a reading `x`:
-
-```
-pdf(x) = 1 / (σ·√(2π)) · exp(−(x − μ)² / (2σ²))
-```
-
-It is large when `x` is close to `mean` and near zero when it is far away. The rule calls it twice per reading, once with the good-unit mean and once with the bad-unit mean, to see which kind of unit the reading fits better.
-
-**Placeholder numbers (torque test):**
-
-| Constant | Value | Meaning |
-| --- | --- | --- |
-| `GOOD_MEAN` | 10.0 N·m | Average reading of a good unit |
-| `BAD_MEAN` | 8.5 N·m | Average reading of a bad unit |
-| `SIGMA` | 0.5 N·m | Sensor noise |
-| `PRIOR_BAD` | 0.05 | Share of units that are bad before testing (5%) |
-
-**Worked example.** A reading of 9.0 N·m:
-
-| | Distance from mean | pdf |
-| --- | --- | --- |
-| Good unit (10.0) | 2σ | 0.108 |
-| Bad unit (8.5) | 1σ | 0.484 |
-
-The reading fits a bad unit about 4.5 times better than a good one. A reading of 9.25 sits exactly halfway, scores the same on both, and tells us nothing, so the unit would be tested again.
-
-## Tests
-
-| File | What it checks |
-| --- | --- |
-| `test_block.py` | Fields are stored, default position is (0, 0), `id` is read only |
-| `test_conveyor.py` | Empty belt returns `None`, arrival time, blocks never overlap, blocks stay in order, blocks stop at the end and queue |
-
-Current status: 8 passed.
